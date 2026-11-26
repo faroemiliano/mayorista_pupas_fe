@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useCatalogFilters, useProducts } from "../../hooks/useCatalog";
 import { CatalogFilters } from "./CatalogFilters";
 import { ProductCard } from "./ProductCard";
@@ -7,6 +7,7 @@ import { MobileStylePicker } from "./MobileStylePicker";
 import { useShoppingTools } from "../../context/ShoppingToolsContext";
 import { useAuth } from "../../context/AuthContext";
 import type { Product } from "../../types/catalog";
+import { useSearchParams } from "react-router-dom";
 
 type Props = {
   search: string;
@@ -56,11 +57,16 @@ export function Catalog({
   onClearSearch,
   requestedCategory,
 }: Props) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const pageFromUrl = Math.max(
+    Number.parseInt(searchParams.get("pagina") || "1", 10) || 1,
+    1,
+  );
   const [category, setCategory] = useState(""),
     [subcategory, setSubcategory] = useState(""),
     [brand, setBrand] = useState(""),
-    [order, setOrder] = useState("recientes"),
-    [page, setPage] = useState(1);
+    [order, setOrder] = useState("recientes");
+  const page = pageFromUrl;
   const [mobileExpanded, setMobileExpanded] = useState(false);
   const tools = useShoppingTools();
   const { user } = useAuth();
@@ -74,15 +80,25 @@ export function Catalog({
     page,
     limit: 8,
   });
+  const changePage = useCallback((nextPage: number) => {
+    const normalizedPage = Math.max(nextPage, 1);
+    setSearchParams((current) => {
+      const updated = new URLSearchParams(current);
+      if (normalizedPage === 1) updated.delete("pagina");
+      else updated.set("pagina", String(normalizedPage));
+      return updated;
+    }, { replace: true });
+  }, [setSearchParams]);
+  const resetPage = useCallback(() => changePage(1), [changePage]);
   const update = (callback: () => void) => {
     callback();
-    setPage(1);
+    resetPage();
   };
   const clear = () => {
     setCategory("");
     setSubcategory("");
     setBrand("");
-    setPage(1);
+    resetPage();
     onClearSearch();
   };
 
@@ -93,9 +109,9 @@ export function Catalog({
     setCategory("");
     setSubcategory("");
     setBrand("");
-    setPage(1);
+    resetPage();
     setMobileExpanded(true);
-  }, [searchToken]);
+  }, [searchToken, resetPage]);
 
   useEffect(() => {
     if (!filters.data) return;
@@ -105,7 +121,6 @@ export function Catalog({
       setCategory("");
       setSubcategory("");
       setBrand("");
-      setPage(1);
       setMobileExpanded(true);
       onClearSearch();
       return;
@@ -122,7 +137,6 @@ export function Catalog({
     if (!match) return;
     setCategory(String(match.id));
     setSubcategory("");
-    setPage(1);
     setMobileExpanded(true);
   }, [
     requestedCategory.name,
@@ -367,7 +381,7 @@ export function Catalog({
               <button
                 className="rounded-full border border-[#e5e5e5] bg-white px-4 py-2.5 text-sm font-bold disabled:opacity-40"
                 disabled={page === 1}
-                onClick={() => setPage((value) => value - 1)}
+                onClick={() => changePage(page - 1)}
                 aria-label="Página anterior"
               >
                 ←
@@ -376,7 +390,7 @@ export function Catalog({
                 <>
                   <button
                     className="hidden size-10 place-items-center border border-[#e5e5e5] bg-white text-sm font-bold sm:grid"
-                    onClick={() => setPage(1)}
+                    onClick={() => changePage(1)}
                   >
                     1
                   </button>
@@ -390,7 +404,7 @@ export function Catalog({
                   key={pageNumber}
                   aria-current={pageNumber === page ? "page" : undefined}
                   className={`grid size-10 place-items-center border text-sm font-bold transition ${pageNumber === page ? "border-black bg-black text-white" : "border-[#e5e5e5] bg-white hover:border-black"}`}
-                  onClick={() => setPage(pageNumber)}
+                  onClick={() => changePage(pageNumber)}
                 >
                   {pageNumber}
                 </button>
@@ -402,7 +416,7 @@ export function Catalog({
                   </span>
                   <button
                     className="hidden size-10 place-items-center border border-[#e5e5e5] bg-white text-sm font-bold sm:grid"
-                    onClick={() => setPage(totalPages)}
+                    onClick={() => changePage(totalPages)}
                   >
                     {totalPages}
                   </button>
@@ -411,7 +425,7 @@ export function Catalog({
               <button
                 className="rounded-full border border-[#e5e5e5] bg-white px-4 py-2.5 text-sm font-bold disabled:opacity-40"
                 disabled={page >= totalPages}
-                onClick={() => setPage((value) => value + 1)}
+                onClick={() => changePage(page + 1)}
                 aria-label="Página siguiente"
               >
                 →
