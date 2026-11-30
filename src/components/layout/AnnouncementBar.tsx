@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 
 const messages = [
-  "Comprá desde 6 unidad",
+  "Comprá desde 6 unidades",
   "5% OFF en efectivo",
 
   "No realizamos cambios",
