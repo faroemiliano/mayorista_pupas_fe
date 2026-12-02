@@ -73,9 +73,9 @@ export function Catalog({
   const filters = useCatalogFilters();
   const products = useProducts({
     buscar: submittedSearch,
-    categoriaId: category,
-    subcategoriaId: subcategory,
-    marcaId: brand,
+    categoriaId: submittedSearch ? "" : category,
+    subcategoriaId: submittedSearch ? "" : subcategory,
+    marcaId: submittedSearch ? "" : brand,
     orden: order,
     page,
     limit: 8,
@@ -111,9 +111,8 @@ export function Catalog({
     setCategory("");
     setSubcategory("");
     setBrand("");
-    resetPage();
     setMobileExpanded(true);
-  }, [searchToken, submittedSearch, resetPage]);
+  }, [searchToken, submittedSearch]);
 
   useEffect(() => {
     if (!filters.data) return;

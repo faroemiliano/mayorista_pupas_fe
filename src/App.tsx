@@ -81,8 +81,8 @@ function Storefront() {
     navigate(`/coleccion/${encodeURIComponent(category)}`);
   };
 
-  const runSearch = () => {
-    const term = search.trim();
+  const runSearch = (value: string) => {
+    const term = value.trim();
     if (!term) {
       const returnLocation = searchReturnLocation.current;
       searchReturnLocation.current = null;
@@ -91,6 +91,7 @@ function Storefront() {
       navigate(returnLocation || "/catalogo");
       return;
     }
+    setSearch(term);
     if (!submittedSearch) {
       searchReturnLocation.current = categorySlug || isCatalogRoute
         ? `${location.pathname}${location.search}`
