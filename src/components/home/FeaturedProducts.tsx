@@ -19,7 +19,7 @@ export function FeaturedProducts() {
   const tools = useShoppingTools()
   const products = useQuery({
     queryKey: ['featured-products'],
-    queryFn: () => getProducts({ buscar: '', categoriaId: '', subcategoriaId: '', marcaId: '', orden: 'recientes', page: 1, limit: 4, soloDestacados: true }),
+    queryFn: () => getProducts({ buscar: '', categoriaId: '', subcategoriaId: '', marcaId: '', orden: 'recientes', page: 1, limit: 8, soloDestacados: true }),
     staleTime: 60_000,
   })
 
