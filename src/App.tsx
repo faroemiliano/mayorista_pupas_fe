@@ -81,14 +81,23 @@ function Storefront() {
     navigate(`/coleccion/${encodeURIComponent(category)}`);
   };
 
+  const restoreCatalogAfterSearch = () => {
+    const returnLocation = searchReturnLocation.current;
+    searchReturnLocation.current = null;
+    setSearch("");
+    setSubmittedSearch("");
+    navigate(returnLocation || "/catalogo");
+  };
+
+  const changeSearch = (value: string) => {
+    setSearch(value);
+    if (!value.trim() && submittedSearch) restoreCatalogAfterSearch();
+  };
+
   const runSearch = (value: string) => {
     const term = value.trim();
     if (!term) {
-      const returnLocation = searchReturnLocation.current;
-      searchReturnLocation.current = null;
-      setSearch("");
-      setSubmittedSearch("");
-      navigate(returnLocation || "/catalogo");
+      restoreCatalogAfterSearch();
       return;
     }
     setSearch(term);
@@ -107,7 +116,7 @@ function Storefront() {
       <AnnouncementBar />
       <Header
         search={search}
-        onSearchChange={setSearch}
+        onSearchChange={changeSearch}
         onSearch={runSearch}
         onCategoryNavigate={openCategory}
       />
