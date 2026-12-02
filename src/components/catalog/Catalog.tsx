@@ -103,15 +103,17 @@ export function Catalog({
   };
 
   useEffect(() => {
-    if (!searchToken) return;
+    if (!searchToken || !submittedSearch) return;
     // El buscador del encabezado siempre recorre el catálogo completo.
-    // No conserva una colección, marca ni página que el cliente estuviera viendo.
+    // Al iniciar una búsqueda no conserva filtros ni la página actual. Cuando
+    // se vacía el término, no vuelve a ejecutar este reinicio y puede restaurar
+    // la ubicación desde la que el cliente empezó a buscar.
     setCategory("");
     setSubcategory("");
     setBrand("");
     resetPage();
     setMobileExpanded(true);
-  }, [searchToken, resetPage]);
+  }, [searchToken, submittedSearch, resetPage]);
 
   useEffect(() => {
     if (!filters.data) return;
