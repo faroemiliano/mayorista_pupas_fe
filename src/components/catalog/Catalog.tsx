@@ -122,7 +122,7 @@ export function Catalog({
       setSubcategory("");
       setBrand("");
       setMobileExpanded(true);
-      onClearSearch();
+      if (!submittedSearch) onClearSearch();
       return;
     }
     const normalize = (value: string) =>
@@ -143,6 +143,7 @@ export function Catalog({
     requestedCategory.token,
     filters.data,
     onClearSearch,
+    submittedSearch,
   ]);
 
   const showProducts = () => {

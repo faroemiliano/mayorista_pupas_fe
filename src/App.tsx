@@ -69,10 +69,12 @@ function Storefront() {
   const [search, setSearch] = useState("");
   const [submittedSearch, setSubmittedSearch] = useState("");
   const [searchToken, setSearchToken] = useState(0);
+  const searchReturnLocation = useRef<string | null>(null);
 
   const clearSearch = useCallback(() => {
     setSearch("");
     setSubmittedSearch("");
+    searchReturnLocation.current = null;
   }, []);
 
   const openCategory = (category: string) => {
@@ -80,7 +82,21 @@ function Storefront() {
   };
 
   const runSearch = () => {
-    setSubmittedSearch(search.trim());
+    const term = search.trim();
+    if (!term) {
+      const returnLocation = searchReturnLocation.current;
+      searchReturnLocation.current = null;
+      setSearch("");
+      setSubmittedSearch("");
+      navigate(returnLocation || "/catalogo");
+      return;
+    }
+    if (!submittedSearch) {
+      searchReturnLocation.current = categorySlug || isCatalogRoute
+        ? `${location.pathname}${location.search}`
+        : "/catalogo";
+    }
+    setSubmittedSearch(term);
     setSearchToken((current) => current + 1);
     navigate("/catalogo");
   };
