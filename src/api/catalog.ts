@@ -8,6 +8,7 @@ export function getCatalogFilters() {
 export function getProducts(query: ProductQuery) {
   const params = new URLSearchParams({
     solo_habilitados: 'true',
+    con_stock: 'true',
     page: String(query.page),
     limit: String(query.limit ?? 12),
     orden: query.orden,
