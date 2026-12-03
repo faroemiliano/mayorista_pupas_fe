@@ -42,7 +42,7 @@ export function CartDrawer() {
   const calculation = useQuery({
     queryKey: [
       "cart-calculation",
-      cart.items.map((item) => [item.product.id, item.quantity]),
+      cart.items.map((item) => [item.product.id, item.talle, item.quantity]),
     ],
     queryFn: () => calculateCart(cart.items),
     enabled: cart.items.length > 0,
@@ -378,12 +378,27 @@ export function CartDrawer() {
               )}
             </div>
             <div className="cart-lines">
-              {cart.items.map((item) => {
+              {cart.items.map((item, itemIndex) => {
                 const calculated = result?.items.find(
                   (line) =>
                     line.producto_id === item.product.id &&
                     line.talle === item.talle,
                 );
+                const isFirstSizeForProduct =
+                  cart.items.findIndex(
+                    (cartItem) => cartItem.product.id === item.product.id,
+                  ) === itemIndex;
+                const additionalSizes = isFirstSizeForProduct
+                  ? item.product.talles.filter(
+                      (size) =>
+                        size.disponible > 0 &&
+                        !cart.items.some(
+                          (cartItem) =>
+                            cartItem.product.id === item.product.id &&
+                            cartItem.talle === size.talle,
+                        ),
+                    )
+                  : [];
                 return (
                   <article
                     className="cart-line"
@@ -427,6 +442,28 @@ export function CartDrawer() {
                           )
                         }
                       />
+                      {additionalSizes.length > 0 && (
+                        <div className="mt-3 border-t border-neutral-200 pt-2">
+                          <span className="block text-[9px] font-bold uppercase tracking-wider text-neutral-500">
+                            Agregar otro talle
+                          </span>
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {additionalSizes.map((size) => (
+                              <button
+                                key={size.talle}
+                                type="button"
+                                className="rounded-md border border-neutral-300 bg-white px-2.5 py-1.5 text-[10px] font-bold text-neutral-800 transition hover:border-black hover:bg-black hover:text-white"
+                                onClick={() =>
+                                  cart.addItem(item.product, 1, size.talle)
+                                }
+                                aria-label={`Agregar ${item.product.nombre}, talle ${size.talle}`}
+                              >
+                                + Talle {size.talle}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                     <div className="cart-line-end">
                       <button
