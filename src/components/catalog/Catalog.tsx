@@ -78,7 +78,7 @@ export function Catalog({
     marcaId: submittedSearch ? "" : brand,
     orden: order,
     page,
-    limit: 8,
+    limit: 12,
   });
   const changePage = useCallback((nextPage: number) => {
     const normalizedPage = Math.max(nextPage, 1);
