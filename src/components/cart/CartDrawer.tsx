@@ -442,28 +442,6 @@ export function CartDrawer() {
                           )
                         }
                       />
-                      {additionalSizes.length > 0 && (
-                        <div className="mt-3 border-t border-neutral-200 pt-2">
-                          <span className="block text-[9px] font-bold uppercase tracking-wider text-neutral-500">
-                            Agregar otro talle
-                          </span>
-                          <div className="mt-2 flex flex-wrap gap-1.5">
-                            {additionalSizes.map((size) => (
-                              <button
-                                key={size.talle}
-                                type="button"
-                                className="rounded-md border border-neutral-300 bg-white px-2.5 py-1.5 text-[10px] font-bold text-neutral-800 transition hover:border-black hover:bg-black hover:text-white"
-                                onClick={() =>
-                                  cart.addItem(item.product, 1, size.talle)
-                                }
-                                aria-label={`Agregar ${item.product.nombre}, talle ${size.talle}`}
-                              >
-                                + Talle {size.talle}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
                     </div>
                     <div className="cart-line-end">
                       <button
@@ -481,6 +459,46 @@ export function CartDrawer() {
                           : "—"}
                       </strong>
                     </div>
+                    {additionalSizes.length > 0 && (
+                      <div className="col-span-3 rounded-xl border border-neutral-200 bg-neutral-100/70 p-3">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className="grid size-7 shrink-0 place-items-center rounded-full bg-black text-sm font-bold text-white"
+                            aria-hidden="true"
+                          >
+                            +
+                          </span>
+                          <div>
+                            <strong className="block text-[11px] leading-tight">
+                              Sumar otro talle
+                            </strong>
+                            <small className="text-[10px] text-neutral-500">
+                              Elegí uno y agregamos 1 unidad.
+                            </small>
+                          </div>
+                        </div>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {additionalSizes.map((size) => (
+                            <button
+                              key={size.talle}
+                              type="button"
+                              className="min-w-16 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-center shadow-sm transition hover:-translate-y-0.5 hover:border-black hover:shadow-md"
+                              onClick={() =>
+                                cart.addItem(item.product, 1, size.talle)
+                              }
+                              aria-label={`Agregar ${item.product.nombre}, talle ${size.talle}`}
+                            >
+                              <span className="block text-[8px] font-bold uppercase tracking-wider text-neutral-400">
+                                Talle
+                              </span>
+                              <strong className="mt-0.5 block text-sm leading-none">
+                                {size.talle}
+                              </strong>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </article>
                 );
               })}
