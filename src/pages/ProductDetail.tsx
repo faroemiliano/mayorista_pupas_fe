@@ -89,6 +89,14 @@ export function ProductDetail({ productId }: { productId: number }) {
               <QuantityControl value={quantity} max={maxStock} onChange={setQuantity}/>
               <button type="button" className="grow bg-black px-5 text-[10px] font-bold uppercase tracking-[.15em] text-white" onClick={() => cart.addItem(item, quantity, selectedSize)}>Agregar al carrito</button>
             </div>}
+          </div> : price > 0 ? <div className="mt-7 border-y border-neutral-200 py-6">
+            <p className="mb-4 inline-flex items-center gap-2 border border-[#dbc3a4] bg-[#fcf7ef] px-3 py-2 text-[9px] font-bold uppercase tracking-[.14em] text-[#6c5136]">
+              <span className="size-1.5 rounded-full bg-[#b28a5a]" aria-hidden="true" />
+              Precio mayorista directo de fábrica
+            </p>
+            <strong className="text-2xl">{formatCurrency(price)}</strong>
+            <span className="mt-1 block text-[9px] uppercase tracking-[.15em] text-neutral-500">Precio mayorista</span>
+            <p className="mt-5 text-sm leading-6 text-neutral-600">Iniciá sesión para consultar stock y realizar pedidos mayoristas.</p>
           </div> : <div className="mt-7 border-y border-neutral-200 py-6"><p className="text-sm leading-6 text-neutral-600">Iniciá sesión para consultar precios, stock y realizar pedidos mayoristas.</p></div>}
 
           <div className="mt-7 space-y-3 text-xs text-neutral-500">

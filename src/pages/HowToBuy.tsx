@@ -4,14 +4,14 @@ const steps = [
   {
     number: '01',
     title: 'Creá tu cuenta mayorista',
-    text: 'Registrate con tus datos comerciales, domicilio y canal de venta. El equipo revisará la solicitud antes de habilitar las compras.',
-    note: 'Si ya tenés una cuenta, simplemente iniciá sesión desde el encabezado.',
+    text: 'Registrate con tus datos comerciales, domicilio y canal de venta. Al completar el registro ya podés ingresar y realizar pedidos.',
+    note: 'No necesitás esperar una aprobación: tu cuenta queda habilitada de inmediato.',
   },
   {
     number: '02',
-    title: 'Esperá la aprobación',
-    text: 'Cuando tu cuenta sea aprobada recibirás la confirmación y podrás ingresar para consultar precios, talles y stock disponible.',
-    note: 'Mientras tanto podés recorrer el catálogo en modo informativo.',
+    title: 'Ingresá y empezá a comprar',
+    text: 'Iniciá sesión apenas termines el registro para consultar precios, talles, stock disponible y realizar tu pedido.',
+    note: 'También podés recorrer el catálogo antes de ingresar.',
   },
   {
     number: '03',
@@ -22,7 +22,7 @@ const steps = [
   {
     number: '04',
     title: 'Armá tu pedido a tu medida',
-    text: 'Podés comprar desde una unidad y combinar productos o talles diferentes en un mismo pedido.',
+    text: 'Podés comprar desde una prenda y combinar productos o talles diferentes en un mismo pedido.',
     note: 'Al llegar a 24 unidades se aplicará el precio especial cuando corresponda.',
   },
   {

@@ -24,7 +24,7 @@ export function CompactProductCard({ product }: { product: Product }) {
       {user && <button type="button" className="absolute right-2 top-2 grid size-7 place-items-center text-base text-neutral-700" onClick={() => tools.toggleFavorite(product)} aria-label={tools.isFavorite(product.id) ? 'Quitar de favoritos' : 'Agregar a favoritos'}>{tools.isFavorite(product.id) ? '♥' : '♡'}</button>}
       <small className="truncate text-[8px] font-bold uppercase tracking-[.14em] text-neutral-400">{product.marca?.nombre || product.categoria?.nombre || 'Marca propia'}</small>
       <Link to={productPath} onClick={() => tools.view(product)} className="mt-1 line-clamp-2 font-serif text-base font-semibold leading-tight text-neutral-900 no-underline">{product.nombre}</Link>
-      {user && <strong className="mt-2 text-xs">{product.precio_mayorista ? formatCurrency(Number(product.precio_mayorista)) : 'Consultar'}</strong>}
+      {product.precio_mayorista && <strong className="mt-2 text-xs">{formatCurrency(Number(product.precio_mayorista))}</strong>}
       {user && <button type="button" className="mt-auto w-fit bg-black px-3 py-1.5 text-[8px] font-bold uppercase tracking-wider text-white disabled:bg-neutral-300" disabled={!product.tiene_stock || !product.precio_mayorista} onClick={() => cart.addItem(product, 1)}>{product.tiene_stock ? 'Agregar' : 'Sin stock'}</button>}
     </div>
   </article>

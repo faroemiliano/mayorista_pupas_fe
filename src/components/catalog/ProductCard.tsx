@@ -90,10 +90,10 @@ export function ProductCard({ product, fallbackImage }: { product: Product; fall
       <div className="relative z-10 flex grow flex-col bg-white px-4 pb-5 pt-4">
         <p className="mb-1 text-[10px] font-extrabold uppercase tracking-[.18em] text-neutral-500">{product.marca?.nombre || product.categoria?.nombre || 'Marca propia'}</p>
         <h3 className="line-clamp-2 min-h-10 text-sm font-semibold uppercase leading-snug tracking-wide">{product.nombre}</h3>
-        {user && <div className="mt-2">
-          <strong className="text-base text-neutral-900">{price ? formatCurrency(price) : 'Consultar'}</strong>
-          <span className="mt-0.5 block text-[10px] uppercase tracking-wide text-gray-500">Precio mayorista</span>
-        </div>}
+      {price > 0 && <div className="mt-2">
+        <strong className="text-base text-neutral-900">{price ? formatCurrency(price) : 'Consultar'}</strong>
+        <span className="mt-0.5 block text-[10px] uppercase tracking-wide text-gray-500">Precio mayorista</span>
+      </div>}
       </div>
 
     </article>
