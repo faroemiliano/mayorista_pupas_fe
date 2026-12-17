@@ -4,13 +4,23 @@ import { calculateCart } from "../../api/cart";
 import { ApiError, productImageAsset } from "../../api/client";
 import { createOrder, recoverOrder } from "../../api/orders";
 import { useCart } from "../../context/CartContext";
-import type { CartItem } from "../../types/cart";
+import type { CartCalculation, CartItem } from "../../types/cart";
 import type { Order, OrderCreateData } from "../../types/order";
-import { formatCurrency } from "../../utils/currency";
+
 import { QuantityControl } from "./QuantityControl";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { whatsappUrl } from "../../config/contact";
+
+const formatCurrency = new Intl.NumberFormat("es-AR", {
+  style: "currency", currency: "ARS", minimumFractionDigits: 0, maximumFractionDigits: 2,
+}).format;
+
+function pricesChanged(error: unknown) {
+  return error instanceof ApiError && error.status === 409 &&
+    typeof error.detail === "object" && error.detail !== null &&
+    "code" in error.detail && error.detail.code === "IMPORTES_ACTUALIZADOS";
+}
 
 type UnavailableDetail = {
   code: "PRODUCTO_NO_DISPONIBLE";
@@ -47,12 +57,15 @@ type Submission = {
   data: OrderCreateData;
   items: CartItem[];
   key: string;
+  reviewed: CartCalculation;
 };
 
 export function CartDrawer() {
   const cart = useCart();
   const { user } = useAuth();
-  const [stage, setStage] = useState<"cart" | "review">("cart");
+  const drawer = useRef<HTMLElement>(null);
+  const [review, setReview] = useState<CartCalculation | null>(null);
+  const [previous, setPrevious] = useState<CartCalculation | null>(null);
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
   const calculation = useQuery({
     queryKey: [
@@ -62,18 +75,20 @@ export function CartDrawer() {
     queryFn: () => calculateCart(cart.items),
     enabled: cart.items.length > 0,
     retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: !review,
   });
   const submitting = useRef(false);
   const currentKey = user && cart.items.length ? attemptKey(user.id, cart.items) : null;
   const orderMutation = useMutation({
-    mutationFn: async ({ data, items, key }: Submission) => {
+    mutationFn: async ({ data, items, key, reviewed }: Submission) => {
       const id = localStorage.getItem(key) ?? crypto.randomUUID();
       localStorage.setItem(key, id);
       try {
-        const order = await createOrder(data, items, id);
+        const order = await createOrder(data, items, id, reviewed.version_importes);
         return { order, id };
       } catch (error) {
-        if (error instanceof ApiError && [400, 422].includes(error.status)) {
+        if (pricesChanged(error) || (error instanceof ApiError && [400, 422].includes(error.status))) {
           if (localStorage.getItem(key) === id) localStorage.removeItem(key);
           throw error;
         }
@@ -84,6 +99,13 @@ export function CartDrawer() {
         }
         throw error;
       }
+    },
+    onError: (error, { reviewed, key }) => {
+      if (currentKey !== key || (!pricesChanged(error) && !getUnavailableDetail(error))) return;
+      setPrevious(reviewed);
+      setReview(null);
+      drawer.current?.scrollTo(0, 0);
+      void calculation.refetch();
     },
     onSuccess: ({ order, id }, { key }) => {
       if (localStorage.getItem(key) === id) localStorage.removeItem(key);
@@ -116,7 +138,8 @@ export function CartDrawer() {
   useEffect(() => {
     document.body.style.overflow = cart.isOpen ? "hidden" : "";
     if (!cart.isOpen) {
-      setStage("cart");
+      setReview(null);
+      setPrevious(null);
       setConfirmedOrder(null);
     }
     return () => {
@@ -126,7 +149,10 @@ export function CartDrawer() {
 
   if (!cart.isOpen) return null;
 
-  const result = calculation.data;
+  // Congelar el resumen evita que una actualización en segundo plano
+  // sustituya los valores que la persona está por confirmar.
+  const result = review ?? (calculation.isError ? undefined : calculation.data);
+  const ready = Boolean(result?.version_importes && !calculation.isFetching && !calculation.isError);
   const hasDiscount = Boolean(result && Number(result.descuento_aplicado) > 0);
   const profileComplete = Boolean(
     user?.nombre &&
@@ -172,65 +198,11 @@ export function CartDrawer() {
     };
   };
 
-  const confirmOrder = (items: CartItem[] = cart.items) => {
+  const confirmOrder = () => {
     const data = orderData();
-    if (!user || !data || !items.length || submitting.current) return;
+    if (!currentKey || !data || !review || submitting.current) return;
     submitting.current = true;
-    orderMutation.mutate({ data, items, key: attemptKey(user.id, items) });
-  };
-
-  const errorDetail = getUnavailableDetail(orderMutation.error);
-  const unavailableItem = errorDetail
-    ? cart.items.find(
-        (item) =>
-          item.product.id === errorDetail.producto_id &&
-          (errorDetail.talle === null || item.talle === errorDetail.talle),
-      )
-    : null;
-  const remainingItems = errorDetail
-    ? cart.items.filter(
-        (item) =>
-          item.product.id !== errorDetail.producto_id ||
-          (errorDetail.talle !== null && item.talle !== errorDetail.talle),
-      )
-    : cart.items;
-  const availableQuantity = errorDetail
-    ? Math.max(Math.floor(Number(errorDetail.disponible)), 0)
-    : 0;
-  const requestedQuantity =
-    errorDetail?.solicitada ?? unavailableItem?.quantity ?? 0;
-  const canBuyAvailable = Boolean(
-    unavailableItem &&
-      errorDetail?.talle !== null &&
-      Number.isFinite(availableQuantity) &&
-      availableQuantity > 0 &&
-      availableQuantity < requestedQuantity,
-  );
-  const continueWithAvailable = () => {
-    if (!errorDetail || !unavailableItem || !canBuyAvailable) return;
-    const adjustedItems = cart.items.map((item) =>
-      item.product.id === errorDetail.producto_id &&
-      item.talle === errorDetail.talle
-        ? { ...item, quantity: availableQuantity }
-        : item,
-    );
-    cart.updateQuantity(
-      errorDetail.producto_id,
-      errorDetail.talle as string,
-      availableQuantity,
-    );
-    confirmOrder(adjustedItems);
-  };
-  const continueWithoutUnavailable = () => {
-    if (!errorDetail || !unavailableItem || remainingItems.length === 0) return;
-    if (errorDetail.talle === null) {
-      cart.items
-        .filter((item) => item.product.id === errorDetail.producto_id)
-        .forEach((item) => cart.removeItem(item.product.id, item.talle));
-    } else {
-      cart.removeItem(errorDetail.producto_id, errorDetail.talle);
-    }
-    confirmOrder(remainingItems);
+    orderMutation.mutate({ data, items: cart.items, key: currentKey, reviewed: review });
   };
 
   return (
@@ -240,6 +212,7 @@ export function CartDrawer() {
       onMouseDown={cart.closeCart}
     >
       <aside
+        ref={drawer}
         className="cart-drawer"
         role="dialog"
         aria-modal="true"
@@ -249,7 +222,7 @@ export function CartDrawer() {
         <div className="cart-drawer-header">
           <div>
             <p className="eyebrow">PEDIDO MAYORISTA</p>
-            <h2>{stage === "cart" ? "Tu carrito" : "Resumen de compra"}</h2>
+            <h2>{!review ? "Tu carrito" : "Resumen de compra"}</h2>
           </div>
           <button
             type="button"
@@ -420,8 +393,28 @@ export function CartDrawer() {
               Ver catálogo
             </button>
           </div>
-        ) : stage === "cart" ? (
+        ) : !review ? (
           <>
+            {previous && (
+              <section role="alert" className="mx-5 mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+                <strong>Tu pedido cambió. Todavía no lo confirmamos.</strong>
+                <p>Antes · {previous.cantidad_unidades} unidades · {formatCurrency(Number(previous.total))}</p>
+                {ready && result && (
+                  <>
+                    <p className="font-bold">Ahora · {result.cantidad_unidades} unidades · {formatCurrency(Number(result.total))}</p>
+                    {previous.aplica_precio_24_productos && !result.aplica_precio_24_productos && (
+                      <p>Perdiste el precio especial por 24 unidades.</p>
+                    )}
+                    {previous.items.map((old) => {
+                      const line = result.items.find((item) => item.producto_id === old.producto_id && item.talle === old.talle);
+                      if (!line || Number(line.precio_unitario) === Number(old.precio_unitario)) return null;
+                      return <p key={old.producto_id + "-" + old.talle}>{old.nombre} · Talle {old.talle} · {formatCurrency(Number(old.precio_unitario))} → {formatCurrency(Number(line.precio_unitario))} c/u</p>;
+                    })}
+                  </>
+                )}
+                <button className="mt-2 min-h-10 font-bold underline" type="button" onClick={cart.closeCart}>Seguir comprando</button>
+              </section>
+            )}
             <div className="cart-progress">
               {result?.aplica_precio_24_productos ? (
                 <strong>¡Precio especial por 24 productos aplicado!</strong>
@@ -563,7 +556,7 @@ export function CartDrawer() {
             {calculation.isError && calculationUnavailableItem ? (
               <section className="m-5 border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
                 <strong className="block text-base">
-                  {calculationUnavailableItem.product.nombre} ya no está disponible
+                  Cambió la disponibilidad de {calculationUnavailableItem.product.nombre}
                 </strong>
                 <p className="mt-1">
                   {calculationErrorDetail?.talle
@@ -611,7 +604,10 @@ export function CartDrawer() {
                 </button>
               </section>
             ) : calculation.isError ? (
-              <p className="cart-error">{calculation.error.message}</p>
+              <section className="cart-error">
+                <p>{calculation.error.message}</p>
+                <button type="button" onClick={() => void calculation.refetch()}>Volver a calcular</button>
+              </section>
             ) : null}
             <div className="cart-summary">
               <div>
@@ -653,10 +649,15 @@ export function CartDrawer() {
               <button
                 className="checkout-button"
                 type="button"
-                disabled={!result}
-                onClick={() => setStage("review")}
+                disabled={!ready || orderMutation.isPending}
+                onClick={() => {
+                  if (!result || !ready) return;
+                  orderMutation.reset();
+                  setReview(result);
+                  drawer.current?.scrollTo(0, 0);
+                }}
               >
-                Revisar compra
+                {previous ? "Revisar pedido actualizado" : "Revisar compra"}
               </button>
               <button
                 className="clear-cart"
@@ -782,62 +783,14 @@ export function CartDrawer() {
                   </div>
                 )}
               </section>
-              {orderMutation.isError && unavailableItem ? (
-                <section className="m-5 border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-                  <strong className="block text-base">
-                    {unavailableItem.product.nombre} ya no está disponible
-                  </strong>
-                  <p className="mt-1">
-                    {errorDetail?.talle
-                      ? `Solicitaste ${requestedQuantity} unidades del talle ${errorDetail.talle} y quedan ${availableQuantity} disponibles.`
-                      : `Solicitaste ${requestedQuantity} unidades y quedan ${availableQuantity} disponibles.`}
-                  </p>
-                  {canBuyAvailable && (
-                    <button
-                      type="button"
-                      className="mt-4 w-full rounded-lg bg-black px-4 py-3 text-xs font-bold text-white disabled:opacity-50"
-                      disabled={orderMutation.isPending}
-                      onClick={continueWithAvailable}
-                    >
-                      Comprar las {availableQuantity} disponibles y confirmar
-                    </button>
-                  )}
-                  {remainingItems.length > 0 ? (
-                    <div className="mt-4 grid gap-2">
-                      <button
-                        type="button"
-                        className="rounded-lg border border-amber-400 px-4 py-3 text-xs font-bold disabled:opacity-50"
-                        disabled={orderMutation.isPending}
-                        onClick={continueWithoutUnavailable}
-                      >
-                        Quitar este producto y confirmar el resto
-                      </button>
-                      <button
-                        type="button"
-                        className="rounded-lg border border-amber-400 px-4 py-2 text-xs font-bold"
-                        onClick={() => setStage("cart")}
-                      >
-                        Volver al carrito
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      className="mt-4 rounded-lg border border-amber-400 px-4 py-2 text-xs font-bold"
-                      onClick={() => setStage("cart")}
-                    >
-                      Volver al carrito
-                    </button>
-                  )}
-                </section>
-              ) : orderMutation.isError ? (
+              {orderMutation.isError ? (
                 <p className="cart-error">{orderMutation.error.message}</p>
               ) : null}
               <button
                 className="checkout-button"
                 type="button"
                 disabled={!profileComplete || orderMutation.isPending}
-                onClick={() => confirmOrder()}
+                onClick={confirmOrder}
               >
                 {orderMutation.isPending
                   ? "Enviando pedido…"
@@ -846,7 +799,8 @@ export function CartDrawer() {
               <button
                 className="back-to-cart"
                 type="button"
-                onClick={() => setStage("cart")}
+                disabled={orderMutation.isPending}
+                onClick={() => setReview(null)}
               >
                 ← Modificar carrito
               </button>

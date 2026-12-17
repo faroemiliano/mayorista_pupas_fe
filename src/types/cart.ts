@@ -22,6 +22,7 @@ export type CartCalculationItem = {
 }
 
 export type CartCalculation = {
+  version_importes: string
   items: CartCalculationItem[]
   cantidad_productos_diferentes: number
   cantidad_unidades: number
