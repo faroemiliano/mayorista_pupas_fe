@@ -1,8 +1,8 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { calculateCart } from "../../api/cart";
 import { ApiError, productImageAsset } from "../../api/client";
-import { createOrder } from "../../api/orders";
+import { createOrder, recoverOrder } from "../../api/orders";
 import { useCart } from "../../context/CartContext";
 import type { CartItem } from "../../types/cart";
 import type { Order, OrderCreateData } from "../../types/order";
@@ -34,6 +34,21 @@ function getUnavailableDetail(error: unknown): UnavailableDetail | null {
   return error.detail as UnavailableDetail;
 }
 
+// No persistimos los datos personales de entrega. Cada combinación de
+// cuenta y líneas mantiene su intento hasta obtener una respuesta definitiva.
+function attemptKey(userId: number, items: CartItem[]) {
+  const lines = items.map(({ product, talle, quantity }) =>
+    JSON.stringify([product.id, talle, quantity]),
+  ).sort();
+  return `pupas-order:${userId}:${JSON.stringify(lines)}`;
+}
+
+type Submission = {
+  data: OrderCreateData;
+  items: CartItem[];
+  key: string;
+};
+
 export function CartDrawer() {
   const cart = useCart();
   const { user } = useAuth();
@@ -48,14 +63,55 @@ export function CartDrawer() {
     enabled: cart.items.length > 0,
     retry: false,
   });
+  const submitting = useRef(false);
+  const currentKey = user && cart.items.length ? attemptKey(user.id, cart.items) : null;
   const orderMutation = useMutation({
-    mutationFn: ({ data, items }: { data: OrderCreateData; items: CartItem[] }) =>
-      createOrder(data, items),
-    onSuccess: (order) => {
+    mutationFn: async ({ data, items, key }: Submission) => {
+      const id = localStorage.getItem(key) ?? crypto.randomUUID();
+      localStorage.setItem(key, id);
+      try {
+        const order = await createOrder(data, items, id);
+        return { order, id };
+      } catch (error) {
+        if (error instanceof ApiError && [400, 422].includes(error.status)) {
+          if (localStorage.getItem(key) === id) localStorage.removeItem(key);
+          throw error;
+        }
+        // Si se cortó la respuesta, consultar sin generar una segunda compra.
+        const order = await recoverOrder(id).catch(() => null);
+        if (order && !(error instanceof ApiError && error.status === 409)) {
+          return { order, id };
+        }
+        throw error;
+      }
+    },
+    onSuccess: ({ order, id }, { key }) => {
+      if (localStorage.getItem(key) === id) localStorage.removeItem(key);
+      if (currentKey === key) {
+        setConfirmedOrder(order);
+        cart.clearCart();
+      }
+    },
+    onSettled: () => { submitting.current = false; },
+  });
+
+  // Al recargar, el pedido puede haber agotado el stock y bloqueado la
+  // revisión del carrito. Recuperarlo sin depender del cálculo de stock.
+  useEffect(() => {
+    if (!cart.isOpen || !currentKey || orderMutation.isPending) return;
+    const id = localStorage.getItem(currentKey);
+    if (!id) return;
+    let active = true;
+    recoverOrder(id).then((order) => {
+      if (!active || submitting.current || localStorage.getItem(currentKey) !== id) return;
+      localStorage.removeItem(currentKey);
       setConfirmedOrder(order);
       cart.clearCart();
-    },
-  });
+    }).catch(() => {
+      // El siguiente envío reutilizará el identificador si sigue pendiente.
+    });
+    return () => { active = false; };
+  }, [cart, currentKey, orderMutation.isPending]);
 
   useEffect(() => {
     document.body.style.overflow = cart.isOpen ? "hidden" : "";
@@ -118,8 +174,9 @@ export function CartDrawer() {
 
   const confirmOrder = (items: CartItem[] = cart.items) => {
     const data = orderData();
-    if (!data || items.length === 0) return;
-    orderMutation.mutate({ data, items });
+    if (!user || !data || !items.length || submitting.current) return;
+    submitting.current = true;
+    orderMutation.mutate({ data, items, key: attemptKey(user.id, items) });
   };
 
   const errorDetail = getUnavailableDetail(orderMutation.error);

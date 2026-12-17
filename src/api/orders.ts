@@ -2,9 +2,14 @@ import { apiGet, apiPatch, apiPost } from './client'
 import type { CartItem } from '../types/cart'
 import type { Order, OrderCreateData, OrderPage, OrderStatus } from '../types/order'
 
-export function createOrder(data: OrderCreateData, items: CartItem[]) {
+export function recoverOrder(attemptId: string) {
+  return apiGet<Order>(`/api/pedidos/intentos/${attemptId}`)
+}
+
+export function createOrder(data: OrderCreateData, items: CartItem[], attemptId: string) {
   return apiPost<Order>('/api/pedidos/', {
     ...data,
+    intento_id: attemptId,
     items: items.map((item) => ({
       producto_id: item.product.id,
       talle: item.talle,
