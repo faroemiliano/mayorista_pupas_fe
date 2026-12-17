@@ -20,7 +20,7 @@ const collections = [
     imageKey: 'coleccion-bikinis',
     provisional: [
       'https://imagenes.pupasmayorista.com.ar/pupas/catalogo/productos/1971/imagenes/8311.jpg',
-      'https://imagenes.pupasmayorista.com.ar/pupas/catalogo/productos/2098/imagenes/8640.jpg',
+      'https://imagenes.pupasmayorista.com.ar/pupas/catalogo/productos/2098/imagenes/76b00a71af92429094253ac929de2f47.webp',
     ],
     reverse: false,
   },
