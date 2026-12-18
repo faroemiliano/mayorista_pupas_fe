@@ -7,6 +7,8 @@ import { useCart } from "../../context/CartContext";
 import type { CartCalculation, CartItem } from "../../types/cart";
 import type { Order, OrderCreateData } from "../../types/order";
 
+import { stockProblems } from "../../utils/stockProblems";
+import { StockWarnings } from "./StockWarnings";
 import { QuantityControl } from "./QuantityControl";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
@@ -16,10 +18,10 @@ const formatCurrency = new Intl.NumberFormat("es-AR", {
   style: "currency", currency: "ARS", minimumFractionDigits: 0, maximumFractionDigits: 2,
 }).format;
 
-function pricesChanged(error: unknown) {
+function conflict(error: unknown, code: string) {
   return error instanceof ApiError && error.status === 409 &&
     typeof error.detail === "object" && error.detail !== null &&
-    "code" in error.detail && error.detail.code === "IMPORTES_ACTUALIZADOS";
+    "code" in error.detail && error.detail.code === code;
 }
 
 type UnavailableDetail = {
@@ -44,13 +46,14 @@ function getUnavailableDetail(error: unknown): UnavailableDetail | null {
   return error.detail as UnavailableDetail;
 }
 
-// No persistimos los datos personales de entrega. Cada combinación de
-// cuenta y líneas mantiene su intento hasta obtener una respuesta definitiva.
-function attemptKey(userId: number, items: CartItem[]) {
-  const lines = items.map(({ product, talle, quantity }) =>
-    JSON.stringify([product.id, talle, quantity]),
-  ).sort();
-  return `pupas-order:${userId}:${JSON.stringify(lines)}`;
+function needsReview(error: unknown) {
+  return conflict(error, "IMPORTES_ACTUALIZADOS") || conflict(error, "CARRITO_MODIFICADO");
+}
+
+function forgetAttempt(pendingKey: string, key: string, id: string) {
+  if (localStorage.getItem(key) !== id) return;
+  localStorage.removeItem(key);
+  if (localStorage.getItem(pendingKey) === key) localStorage.removeItem(pendingKey);
 }
 
 type Submission = {
@@ -58,38 +61,53 @@ type Submission = {
   items: CartItem[];
   key: string;
   reviewed: CartCalculation;
+  version: number;
+  userId: number;
 };
 
 export function CartDrawer() {
   const cart = useCart();
   const { user } = useAuth();
   const drawer = useRef<HTMLElement>(null);
-  const [review, setReview] = useState<CartCalculation | null>(null);
+  const [snapshot, setReview] = useState<(CartCalculation & { version: number }) | null>(null);
+  const lastValid = useRef<CartCalculation | null>(null);
+  const [hadSpecialPrice, setHadSpecialPrice] = useState(false);
   const [previous, setPrevious] = useState<CartCalculation | null>(null);
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
   const calculation = useQuery({
     queryKey: [
-      "cart-calculation",
-      cart.items.map((item) => [item.product.id, item.talle, item.quantity]),
+      "cart-calculation", user?.id, cart.version,
+      cart.items.map((item) => [
+        item.product.id, item.talle, item.quantity, item.product.stock_disponible,
+        item.product.talles.find(size => size.talle === item.talle)?.disponible,
+      ]),
     ],
     queryFn: () => calculateCart(cart.items),
-    enabled: cart.items.length > 0,
+    enabled: cart.isOpen && !cart.saving && cart.items.length > 0,
     retry: false,
     staleTime: 0,
-    refetchOnWindowFocus: !review,
+    refetchOnWindowFocus: true,
   });
+  const issues = stockProblems(cart.items, getUnavailableDetail(calculation.error));
+  const insufficient = issues.length > 0;
+  const blocked = insufficient || calculation.isError || Boolean(cart.error);
+  const latest = blocked || cart.saving ? undefined : calculation.data;
+  const priceChanged = Boolean(snapshot && latest && snapshot.version_importes !== latest.version_importes);
+  const review = snapshot?.version === cart.version && !blocked && !priceChanged ? snapshot : null;
   const submitting = useRef(false);
-  const currentKey = user && cart.items.length ? attemptKey(user.id, cart.items) : null;
+  const pendingKey = `pupas-pending-order:${user?.id}`;
+  const currentKey = user && cart.items.length ? `pupas-order:${user.id}:v${cart.version}` : null;
   const orderMutation = useMutation({
-    mutationFn: async ({ data, items, key, reviewed }: Submission) => {
+    mutationFn: async ({ data, items, key, reviewed, version, userId }: Submission) => {
       const id = localStorage.getItem(key) ?? crypto.randomUUID();
       localStorage.setItem(key, id);
+      localStorage.setItem(pendingKey, key);
       try {
-        const order = await createOrder(data, items, id, reviewed.version_importes);
+        const order = await createOrder(data, items, id, reviewed.version_importes, version, userId);
         return { order, id };
       } catch (error) {
-        if (pricesChanged(error) || (error instanceof ApiError && [400, 422].includes(error.status))) {
-          if (localStorage.getItem(key) === id) localStorage.removeItem(key);
+        if (needsReview(error) || (error instanceof ApiError && [400, 422].includes(error.status))) {
+          forgetAttempt(pendingKey, key, id);
           throw error;
         }
         // Si se cortó la respuesta, consultar sin generar una segunda compra.
@@ -101,39 +119,42 @@ export function CartDrawer() {
       }
     },
     onError: (error, { reviewed, key }) => {
-      if (currentKey !== key || (!pricesChanged(error) && !getUnavailableDetail(error))) return;
+      if (currentKey !== key || (!needsReview(error) && !getUnavailableDetail(error))) return;
       setPrevious(reviewed);
       setReview(null);
       drawer.current?.scrollTo(0, 0);
-      void calculation.refetch();
+      void cart.refresh();
+      if (!conflict(error, "CARRITO_MODIFICADO")) void calculation.refetch();
     },
     onSuccess: ({ order, id }, { key }) => {
-      if (localStorage.getItem(key) === id) localStorage.removeItem(key);
-      if (currentKey === key) {
-        setConfirmedOrder(order);
-        cart.clearCart();
-      }
+      forgetAttempt(pendingKey, key, id);
+      setConfirmedOrder(order);
+      setReview(null);
+      // El servidor ya vació la versión comprada. Nunca borrar cambios posteriores.
+      void cart.refresh();
     },
     onSettled: () => { submitting.current = false; },
   });
 
-  // Al recargar, el pedido puede haber agotado el stock y bloqueado la
-  // revisión del carrito. Recuperarlo sin depender del cálculo de stock.
+  // La respuesta puede perderse después de que el servidor vació el carrito.
+  const refresh = cart.refresh;
   useEffect(() => {
-    if (!cart.isOpen || !currentKey || orderMutation.isPending) return;
-    const id = localStorage.getItem(currentKey);
+    if (!cart.isOpen || !user || cart.loading || cart.saving || orderMutation.isPending) return;
+    const key = localStorage.getItem(pendingKey);
+    if (!key || (currentKey && key !== currentKey)) return;
+    const id = localStorage.getItem(key);
     if (!id) return;
     let active = true;
     recoverOrder(id).then((order) => {
-      if (!active || submitting.current || localStorage.getItem(currentKey) !== id) return;
-      localStorage.removeItem(currentKey);
+      if (!active || submitting.current || localStorage.getItem(key) !== id) return;
+      forgetAttempt(pendingKey, key, id);
       setConfirmedOrder(order);
-      cart.clearCart();
+      void refresh();
     }).catch(() => {
-      // El siguiente envío reutilizará el identificador si sigue pendiente.
+      // Reutilizar el intento si la respuesta sigue pendiente.
     });
     return () => { active = false; };
-  }, [cart, currentKey, orderMutation.isPending]);
+  }, [cart.isOpen, cart.loading, cart.saving, currentKey, pendingKey, user, refresh, orderMutation.isPending]);
 
   useEffect(() => {
     document.body.style.overflow = cart.isOpen ? "hidden" : "";
@@ -147,12 +168,43 @@ export function CartDrawer() {
     };
   }, [cart.isOpen]);
 
+  // Una actualización puede invalidar el resumen sin cambiar la versión
+  // del carrito. No volver a habilitar ese resumen cuando se reponga stock.
+  useEffect(() => {
+    if (!cart.items.length || confirmedOrder) {
+      lastValid.current = null;
+      setHadSpecialPrice(false);
+      setPrevious(null);
+      return;
+    }
+    if (!cart.isOpen || cart.saving || orderMutation.isPending) return;
+    if (cart.totalUnits >= 24) setHadSpecialPrice(true);
+    if (snapshot && !review) {
+      setPrevious(snapshot);
+      setReview(null);
+      drawer.current?.scrollTo(0, 0);
+    } else if (insufficient) {
+      const before = lastValid.current;
+      if (before) setPrevious(current => current ?? before);
+    }
+    if (latest && !calculation.isFetching) {
+      const before = lastValid.current;
+      if (before?.aplica_precio_24_productos && !latest.aplica_precio_24_productos) {
+        setPrevious(current => current ?? before);
+      }
+      lastValid.current = latest;
+    }
+  }, [cart.isOpen, cart.items.length, cart.totalUnits, cart.saving, confirmedOrder,
+      snapshot, review, insufficient, latest, calculation.isFetching, orderMutation.isPending]);
+
   if (!cart.isOpen) return null;
 
   // Congelar el resumen evita que una actualización en segundo plano
   // sustituya los valores que la persona está por confirmar.
-  const result = review ?? (calculation.isError ? undefined : calculation.data);
-  const ready = Boolean(result?.version_importes && !calculation.isFetching && !calculation.isError);
+  const result = review ?? latest;
+  const ready = Boolean(!blocked && !cart.saving && latest?.version_importes && !calculation.isFetching);
+  const pendingTotal = blocked ? "—" : "Calculando…";
+  const lostDiscount = hadSpecialPrice && result && !result.aplica_precio_24_productos;
   const hasDiscount = Boolean(result && Number(result.descuento_aplicado) > 0);
   const profileComplete = Boolean(
     user?.nombre &&
@@ -160,28 +212,6 @@ export function CartDrawer() {
     user.provincia &&
     user.localidad_partido,
   );
-  const calculationErrorDetail = getUnavailableDetail(calculation.error);
-  const calculationUnavailableItem = calculationErrorDetail
-    ? cart.items.find(
-        (item) =>
-          item.product.id === calculationErrorDetail.producto_id &&
-          (calculationErrorDetail.talle === null ||
-            item.talle === calculationErrorDetail.talle),
-      )
-    : null;
-  const calculationAvailable = calculationErrorDetail
-    ? Math.max(Math.floor(Number(calculationErrorDetail.disponible)), 0)
-    : 0;
-  const calculationRequested =
-    calculationErrorDetail?.solicitada ?? calculationUnavailableItem?.quantity ?? 0;
-  const canAdjustCalculation = Boolean(
-    calculationUnavailableItem &&
-      calculationErrorDetail?.talle !== null &&
-      Number.isFinite(calculationAvailable) &&
-      calculationAvailable > 0 &&
-      calculationAvailable < calculationRequested,
-  );
-
   const orderData = (): OrderCreateData | null => {
     if (!user || !profileComplete) return null;
     return {
@@ -200,9 +230,9 @@ export function CartDrawer() {
 
   const confirmOrder = () => {
     const data = orderData();
-    if (!currentKey || !data || !review || submitting.current) return;
+    if (!user || !ready || !currentKey || !data || !review || submitting.current) return;
     submitting.current = true;
-    orderMutation.mutate({ data, items: cart.items, key: currentKey, reviewed: review });
+    orderMutation.mutate({ data, items: cart.items, key: currentKey, reviewed: review, version: cart.version, userId: user.id });
   };
 
   return (
@@ -233,6 +263,13 @@ export function CartDrawer() {
           </button>
         </div>
 
+        {cart.error && !confirmedOrder && (
+          <div role="alert" className="mx-5 my-2 bg-amber-50 p-3 text-sm">
+            {cart.error} <button type="button" className="underline" onClick={() => void cart.refresh()}>Actualizar</button>
+          </div>
+        )}
+
+        {cart.saving && <p role="status" className="mx-5 text-sm">Guardando carrito…</p>}
         {confirmedOrder ? (
           <div className="overflow-y-auto px-5 py-6">
             <div className="text-center">
@@ -370,6 +407,8 @@ export function CartDrawer() {
               </button>
             </div>
           </div>
+        ) : cart.loading || (cart.saving && !cart.items.length) ? (
+          <p role="status" className="p-5">Cargando carrito…</p>
         ) : cart.items.length === 0 ? (
           <div className="cart-empty">
             <span className="grid size-14 place-items-center rounded-full border border-neutral-300">
@@ -402,9 +441,7 @@ export function CartDrawer() {
                 {ready && result && (
                   <>
                     <p className="font-bold">Ahora · {result.cantidad_unidades} unidades · {formatCurrency(Number(result.total))}</p>
-                    {previous.aplica_precio_24_productos && !result.aplica_precio_24_productos && (
-                      <p>Perdiste el precio especial por 24 unidades.</p>
-                    )}
+
                     {previous.items.map((old) => {
                       const line = result.items.find((item) => item.producto_id === old.producto_id && item.talle === old.talle);
                       if (!line || Number(line.precio_unitario) === Number(old.precio_unitario)) return null;
@@ -415,18 +452,28 @@ export function CartDrawer() {
                 <button className="mt-2 min-h-10 font-bold underline" type="button" onClick={cart.closeCart}>Seguir comprando</button>
               </section>
             )}
-            <div className="cart-progress">
-              {result?.aplica_precio_24_productos ? (
-                <strong>¡Precio especial por 24 productos aplicado!</strong>
-              ) : (
-                <>
-                  <strong>
-                    Sumá {result?.faltantes_para_precio_24 ?? "…"} unidades más
-                  </strong>
-                  <span>para acceder al precio especial.</span>
-                </>
-              )}
-            </div>
+            {insufficient && <StockWarnings issues={issues} />}
+            {calculation.isError && !insufficient && (
+              <section role="alert" className="cart-error">
+                <p>{calculation.error.message}</p>
+                <button type="button" onClick={() => void calculation.refetch()}>Volver a calcular</button>
+              </section>
+            )}
+            {result && (
+              <div className="cart-progress" role="status">
+                {result.aplica_precio_24_productos ? (
+                  <strong>¡Precio especial por 24 unidades aplicado!</strong>
+                ) : (
+                  <>
+                    {lostDiscount && <strong className="mb-1 text-amber-900">Perdiste el precio especial por 24 unidades.</strong>}
+                    <span>
+                      Sumá {result.faltantes_para_precio_24} {result.faltantes_para_precio_24 === 1 ? "unidad" : "unidades"} más
+                      {lostDiscount ? " para recuperarlo." : " para acceder al precio especial."}
+                    </span>
+                  </>
+                )}
+              </div>
+            )}
             <div className="cart-lines">
               {cart.items.map((item, itemIndex) => {
                 const calculated = result?.items.find(
@@ -474,7 +521,7 @@ export function CartDrawer() {
                         Talle {item.talle} ·{" "}
                         {calculated
                           ? `${formatCurrency(Number(calculated.precio_unitario))} c/u`
-                          : "Calculando precio…"}
+                          : blocked ? "Precio pendiente" : "Calculando precio…"}
                       </small>
                       <QuantityControl
                         compact
@@ -553,62 +600,6 @@ export function CartDrawer() {
                 );
               })}
             </div>
-            {calculation.isError && calculationUnavailableItem ? (
-              <section className="m-5 border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-                <strong className="block text-base">
-                  Cambió la disponibilidad de {calculationUnavailableItem.product.nombre}
-                </strong>
-                <p className="mt-1">
-                  {calculationErrorDetail?.talle
-                    ? `Solicitaste ${calculationRequested} unidades del talle ${calculationErrorDetail.talle} y quedan ${calculationAvailable} disponibles.`
-                    : `Solicitaste ${calculationRequested} unidades y quedan ${calculationAvailable} disponibles.`}
-                </p>
-                {canAdjustCalculation && (
-                  <button
-                    type="button"
-                    className="mt-3 mr-2 rounded-lg bg-black px-4 py-2 text-xs font-bold text-white"
-                    onClick={() =>
-                      cart.updateQuantity(
-                        calculationErrorDetail!.producto_id,
-                        calculationErrorDetail!.talle as string,
-                        calculationAvailable,
-                      )
-                    }
-                  >
-                    Cambiar a {calculationAvailable} unidades
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="mt-3 rounded-lg border border-amber-400 px-4 py-2 text-xs font-bold"
-                  onClick={() => {
-                    if (calculationErrorDetail?.talle === null) {
-                      cart.items
-                        .filter(
-                          (item) =>
-                            item.product.id ===
-                            calculationErrorDetail.producto_id,
-                        )
-                        .forEach((item) =>
-                          cart.removeItem(item.product.id, item.talle),
-                        );
-                    } else if (calculationErrorDetail) {
-                      cart.removeItem(
-                        calculationErrorDetail.producto_id,
-                        calculationErrorDetail.talle,
-                      );
-                    }
-                  }}
-                >
-                  Quitar producto del carrito
-                </button>
-              </section>
-            ) : calculation.isError ? (
-              <section className="cart-error">
-                <p>{calculation.error.message}</p>
-                <button type="button" onClick={() => void calculation.refetch()}>Volver a calcular</button>
-              </section>
-            ) : null}
             <div className="cart-summary">
               <div>
                 <span>Productos diferentes</span>
@@ -627,7 +618,7 @@ export function CartDrawer() {
                 <strong>
                   {result
                     ? formatCurrency(Number(result.subtotal_sin_descuento))
-                    : "Calculando…"}
+                    : pendingTotal}
                 </strong>
               </div>
               <div className={`discount-row ${hasDiscount ? "active" : ""}`}>
@@ -635,7 +626,7 @@ export function CartDrawer() {
                 <strong>
                   {result
                     ? `− ${formatCurrency(Number(result.descuento_aplicado))}`
-                    : "Calculando…"}
+                    : pendingTotal}
                 </strong>
               </div>
               <div className="cart-total">
@@ -643,7 +634,7 @@ export function CartDrawer() {
                 <strong>
                   {result
                     ? formatCurrency(Number(result.total))
-                    : "Calculando…"}
+                    : pendingTotal}
                 </strong>
               </div>
               <button
@@ -653,7 +644,7 @@ export function CartDrawer() {
                 onClick={() => {
                   if (!result || !ready) return;
                   orderMutation.reset();
-                  setReview(result);
+                  setReview({ ...result, version: cart.version });
                   drawer.current?.scrollTo(0, 0);
                 }}
               >
@@ -789,7 +780,7 @@ export function CartDrawer() {
               <button
                 className="checkout-button"
                 type="button"
-                disabled={!profileComplete || orderMutation.isPending}
+                disabled={!profileComplete || !ready || orderMutation.isPending}
                 onClick={confirmOrder}
               >
                 {orderMutation.isPending

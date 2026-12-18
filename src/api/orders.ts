@@ -6,11 +6,13 @@ export function recoverOrder(attemptId: string) {
   return apiGet<Order>(`/api/pedidos/intentos/${attemptId}`)
 }
 
-export function createOrder(data: OrderCreateData, items: CartItem[], attemptId: string, priceVersion: string) {
+export function createOrder(data: OrderCreateData, items: CartItem[], attemptId: string, priceVersion: string, cartVersion: number, userId: number) {
   return apiPost<Order>('/api/pedidos/', {
     ...data,
     intento_id: attemptId,
     version_importes: priceVersion,
+    version_carrito: cartVersion,
+    usuario_carrito: userId,
     items: items.map((item) => ({
       producto_id: item.product.id,
       talle: item.talle,

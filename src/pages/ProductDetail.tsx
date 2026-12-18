@@ -1,3 +1,4 @@
+import { cartLimit } from '../utils/cartLimit'
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
@@ -48,7 +49,8 @@ export function ProductDetail({ productId }: { productId: number }) {
 
   const item = product.data
   const price = Number(item.precio_mayorista ?? 0)
-  const maxStock = item.talles?.find(size=>size.talle===selectedSize)?.disponible??0
+  const { available: maxStock, remaining, message } = cartLimit(cart.items, item, selectedSize)
+  const toAdd = Math.min(quantity, remaining)
   const categorySlug = item.categoria?.nombre.toLocaleLowerCase('es').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '-') || ''
   const isNew = isNewProduct(item)
   const description = htmlToPlainText(item.descripcion)
@@ -85,9 +87,13 @@ export function ProductDetail({ productId }: { productId: number }) {
             <span className="mt-1 block text-[9px] uppercase tracking-[.15em] text-neutral-500">Precio mayorista</span>
             <div className="mt-5"><span className="text-[10px] font-bold uppercase tracking-wider">Talle</span><div className="mt-2 flex flex-wrap gap-2">{item.talles.map(size=><button type="button" key={size.talle} disabled={!size.disponible} onClick={()=>{setSelectedSize(size.talle);setQuantity(1)}} className={`min-w-10 border px-2 py-2 text-sm font-bold ${selectedSize===size.talle?'bg-black text-white':'border-neutral-300'} disabled:bg-neutral-100 disabled:text-neutral-300`}>{size.talle}</button>)}</div></div>
             {esAdministrador && <p className={`mt-5 text-xs font-bold uppercase tracking-wider ${maxStock ? 'text-emerald-700' : 'text-neutral-500'}`}>{maxStock ? `${maxStock} unidades disponibles en talle ${selectedSize}` : 'Sin stock por talle'}</p>}
+            {message && <p role="status" className="mt-3 text-sm text-neutral-700">{message}</p>}
             {maxStock > 0 && price > 0 && <div className="mt-6 flex min-h-13 border border-black">
-              <QuantityControl value={quantity} max={maxStock} onChange={setQuantity}/>
-              <button type="button" className="grow bg-black px-5 text-[10px] font-bold uppercase tracking-[.15em] text-white" onClick={() => cart.addItem(item, quantity, selectedSize)}>Agregar al carrito</button>
+              {remaining > 0 && <QuantityControl value={toAdd} max={remaining} onChange={setQuantity}/>}
+              <button type="button" className="grow bg-black px-5 text-[10px] font-bold uppercase tracking-[.15em] text-white disabled:bg-neutral-400" disabled={cart.loading || !remaining} onClick={() => {
+                cart.addItem(item, toAdd, selectedSize)
+                setQuantity(1)
+              }}>{remaining ? 'Agregar al carrito' : 'Límite alcanzado'}</button>
             </div>}
           </div> : price > 0 ? <div className="mt-7 border-y border-neutral-200 py-6">
             <p className="mb-4 inline-flex items-center gap-2 border border-[#dbc3a4] bg-[#fcf7ef] px-3 py-2 text-[9px] font-bold uppercase tracking-[.14em] text-[#6c5136]">

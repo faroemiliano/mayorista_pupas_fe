@@ -8,6 +8,7 @@ import {
   useParams,
 } from "react-router-dom";
 import { useAuth } from "./context/AuthContext";
+import { LegacyCart } from "./components/cart/LegacyCart";
 import { CartDrawer } from "./components/cart/CartDrawer";
 import { Benefits } from "./components/home/Benefits";
 import { CustomerTestimonials } from "./components/home/CustomerTestimonials";
@@ -120,6 +121,7 @@ function Storefront() {
         onSearch={runSearch}
         onCategoryNavigate={openCategory}
       />
+      <LegacyCart />
       <main id="top">
         {isHowToBuyRoute ? (
           <HowToBuy />

@@ -1,7 +1,7 @@
 import type { Product } from './catalog'
 
 export type CartItem = {
-  product: Product
+  product: Pick<Product, "id" | "nombre" | "imagen_url" | "talles" | "stock_disponible">
   quantity: number
   talle: string
 }

@@ -1,3 +1,4 @@
+import { cartLimit } from '../../utils/cartLimit'
 import { Link } from 'react-router-dom'
 import { productImageAsset } from '../../api/client'
 import { useAuth } from '../../context/AuthContext'
@@ -10,6 +11,8 @@ import { isNewProduct } from '../../utils/product'
 export function CompactProductCard({ product }: { product: Product }) {
   const { user } = useAuth()
   const cart = useCart()
+  const firstSize = product.talles?.find(size => size.disponible > 0)?.talle
+  const { remaining, message } = cartLimit(cart.items, product, firstSize)
   const tools = useShoppingTools()
   const image = product.imagen_url ? productImageAsset(product.imagen_url, `/api/productos/${product.id}/imagen`, 180) : null
   const productPath = `/producto/${product.id}/${product.slug || 'producto'}`
@@ -25,7 +28,8 @@ export function CompactProductCard({ product }: { product: Product }) {
       <small className="truncate text-[8px] font-bold uppercase tracking-[.14em] text-neutral-400">{product.marca?.nombre || product.categoria?.nombre || 'Marca propia'}</small>
       <Link to={productPath} onClick={() => tools.view(product)} className="mt-1 line-clamp-2 font-serif text-base font-semibold leading-tight text-neutral-900 no-underline">{product.nombre}</Link>
       {product.precio_mayorista && <strong className="mt-2 text-xs">{formatCurrency(Number(product.precio_mayorista))}</strong>}
-      {user && <button type="button" className="mt-auto w-fit bg-black px-3 py-1.5 text-[8px] font-bold uppercase tracking-wider text-white disabled:bg-neutral-300" disabled={!product.tiene_stock || !product.precio_mayorista} onClick={() => cart.addItem(product, 1)}>{product.tiene_stock ? 'Agregar' : 'Sin stock'}</button>}
+      {user && message && <small className="my-1 text-xs text-neutral-600">Talle {firstSize} · {message}</small>}
+      {user && <button type="button" className="mt-auto w-fit bg-black px-3 py-1.5 text-[8px] font-bold uppercase tracking-wider text-white disabled:bg-neutral-300" disabled={cart.loading || !remaining || !product.tiene_stock || !product.precio_mayorista} onClick={() => cart.addItem(product, 1, firstSize)}>{!product.tiene_stock || !firstSize ? 'Sin stock' : remaining ? 'Agregar' : 'Límite alcanzado'}</button>}
     </div>
   </article>
 }

@@ -33,6 +33,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void restaurarSesion()
     return () => { cancelado = true }
   }, [])
+  useEffect(() => {
+    const sessionChanged = (event: StorageEvent) => {
+      if (event.key === KEY || event.key === null) window.location.reload()
+    }
+    window.addEventListener('storage', sessionChanged)
+    return () => window.removeEventListener('storage', sessionChanged)
+  }, [])
   const refreshUser = async () => { setUser(await getCurrentUser()) }
   return <Context.Provider value={{user,loading,logout:()=>{localStorage.removeItem(KEY);setUser(null)},refreshUser}}>{children}</Context.Provider>
 }
