@@ -40,11 +40,11 @@ export function getMyOrders(page: number) {
   return apiGet<OrderPage>(`/api/pedidos/mios?page=${page}&limit=10`)
 }
 
-export function updateOrderStatus(orderId: number, status: OrderStatus, origin: Order['origen']) {
-  return apiPatch<Order>(`/api/admin/pedidos/${orderId}/estado`, { estado: status, origen: origin })
+export function updateOrderStatus(orderId: number, status: OrderStatus, origin: Order['origen'], previous: string) {
+  return apiPatch<Order>(`/api/admin/pedidos/${orderId}/estado`, { estado: status, origen: origin, estado_anterior: previous })
 }
 
-export function updateOrderStatuses(orders: Array<{ id: number; origen: Order['origen'] }>, status: OrderStatus) {
+export function updateOrderStatuses(orders: Array<{ id: number; origen: Order['origen']; estado_anterior: string }>, status: OrderStatus) {
   return apiPatch<{ actualizados: number; sin_cambios: number }>("/api/admin/pedidos/estado-lote", {
     estado: status,
     pedidos: orders,

@@ -105,21 +105,24 @@ export function AdminOrders() {
   });
   const duxConfiguration = useQuery({ queryKey: ["dux-configuration"], queryFn: getDuxConfiguration });
   const duxWritingEnabled = duxConfiguration.data?.escritura_habilitada === true;
+  const refreshOrders = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: ["admin-orders"] }),
+    queryClient.invalidateQueries({ queryKey: ["admin-order"] }),
+  ]);
   const update = useMutation({
-    mutationFn: ({ id, next, origin }: { id: number; next: OrderStatus; origin: 'tienda'|'wordpress' }) =>
-      updateOrderStatus(id, next, origin),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: ["admin-orders"] }),
+    mutationFn: ({ id, next, origin, previous }: { id: number; previous: string; next: OrderStatus; origin: 'tienda'|'wordpress' }) =>
+      updateOrderStatus(id, next, origin, previous),
+    onSettled: refreshOrders,
   });
   const visibleOrders = orders.data?.items ?? [];
   const orderKey = (item: { id: number; origen: string }) => `${item.origen}-${item.id}`;
   const selectedOrders = visibleOrders.filter((item) => selectedOrderKeys.has(orderKey(item)));
   const allVisibleSelected = visibleOrders.length > 0 && selectedOrders.length === visibleOrders.length;
   const bulkUpdate = useMutation({
-    mutationFn: () => updateOrderStatuses(selectedOrders.map((item) => ({ id: item.id, origen: item.origen })), bulkStatus),
-    onSuccess: () => {
+    mutationFn: () => updateOrderStatuses(selectedOrders.map((item) => ({ id: item.id, origen: item.origen, estado_anterior: item.estado })), bulkStatus),
+    onSettled: () => {
       setSelectedOrderKeys(new Set());
-      queryClient.invalidateQueries({ queryKey: ["admin-orders"] });
+      return refreshOrders();
     },
   });
   useEffect(() => {
@@ -188,6 +191,7 @@ export function AdminOrders() {
           <button type="button" className="rounded bg-neutral-950 px-3 py-2 text-xs font-bold text-white disabled:opacity-40" disabled={bulkUpdate.isPending} onClick={() => { if (window.confirm(`¿Cambiar ${selectedOrders.length} pedido${selectedOrders.length === 1 ? "" : "s"} a “${stateLabels[bulkStatus]}”?`)) bulkUpdate.mutate() }}>{bulkUpdate.isPending ? "Actualizando…" : "Aplicar a seleccionados"}</button>
           <button type="button" className="text-xs font-bold underline" onClick={() => setSelectedOrderKeys(new Set())}>Quitar selección</button>
         </div>}
+        {update.isError && !selected && <p role="alert" className="border-b border-red-200 bg-red-50 px-5 py-3 text-sm text-red-700">{update.error.message}</p>}
         {bulkUpdate.isError && <p className="border-b border-red-200 bg-red-50 px-5 py-3 text-sm text-red-700">{bulkUpdate.error.message}</p>}
         {orders.isLoading ? (
           <div className="admin-status">
@@ -257,6 +261,7 @@ export function AdminOrders() {
                             id: order.id,
                             next: event.target.value as OrderStatus,
                             origin: order.origen,
+                            previous: order.estado,
                           })
                         }
                       >
@@ -268,7 +273,7 @@ export function AdminOrders() {
                     <td>
                       <button
                         className="order-detail-button"
-                        onClick={() => { setSearchParams({}); setSelectedId(order.id) }}
+                        onClick={() => { update.reset(); setSearchParams({}); setSelectedId(order.id) }}
                       >
                         Ver detalle
                       </button>
@@ -339,7 +344,10 @@ export function AdminOrders() {
               <section className={`min-w-44 rounded-2xl border p-5 shadow-sm ${stateStyles[selected.estado] || 'border-neutral-200 bg-white text-neutral-800'}`}>
                 <p className="text-[9px] font-bold uppercase tracking-[.18em]">ESTADO</p>
                 <strong className="mt-2 block text-lg">{stateLabels[selected.estado] || selected.estado}</strong>
-                <div className="no-print"><span className="mt-2 block text-xs opacity-70">Actualizá el avance del pedido.</span><select className="mt-4 w-full rounded-lg border border-current/20 bg-white/80 px-3 py-2.5 text-xs font-bold outline-none" value={selected.estado} disabled={update.isPending} onChange={(event) => update.mutate({ id: selected.id, next: event.target.value as OrderStatus, origin: selected.origen })}>{states.map(state => <option key={state} value={state}>{stateLabels[state]}</option>)}</select></div>
+                {update.isError && update.variables.id === selected.id && update.variables.origin === selected.origen && (
+                  <p role="alert" className="mt-2 text-sm text-red-800">{update.error.message}</p>
+                )}
+                <div className="no-print"><span className="mt-2 block text-xs opacity-70">Actualizá el avance del pedido.</span><select className="mt-4 w-full rounded-lg border border-current/20 bg-white/80 px-3 py-2.5 text-xs font-bold outline-none" value={selected.estado} disabled={update.isPending} onChange={(event) => update.mutate({ id: selected.id, previous: selected.estado, next: event.target.value as OrderStatus, origin: selected.origen })}>{states.map(state => <option key={state} value={state}>{stateLabels[state]}</option>)}</select></div>
               </section>
             </div>
 
@@ -380,7 +388,7 @@ export function AdminOrders() {
             <section className="rounded-2xl bg-neutral-950 p-5 text-white shadow-sm"><p className="text-[9px] font-bold uppercase tracking-[.18em] text-white/45">RESUMEN ECONÓMICO</p><div className="mt-4 space-y-3 text-sm"><div className="flex justify-between gap-4"><span className="text-white/55">Subtotal</span><strong>{formatCurrency(Number(selected.subtotal_sin_descuento))}</strong></div><div className="flex justify-between gap-4 text-emerald-400"><span>Descuento</span><strong>− {formatCurrency(Number(selected.descuento_aplicado))}</strong></div><div className="flex items-end justify-between gap-4 border-t border-white/20 pt-4"><span className="font-bold">Total final</span><strong className="font-serif text-3xl">{formatCurrency(Number(selected.total))}</strong></div>{selected.aplica_precio_24_productos && <p className="rounded-lg border border-emerald-400/30 bg-emerald-400/10 p-2 text-center text-[10px] font-bold uppercase text-emerald-300">Precio por cantidad aplicado</p>}</div></section>
             </div>
 
-            {selected.estado !== 'cancelado' ? <section className="no-print mx-5 mb-6 flex flex-col gap-4 rounded-2xl border border-red-200 bg-red-50 p-4 sm:mx-6 sm:flex-row sm:items-center sm:justify-between"><div><strong className="text-red-900">Zona de cancelación</strong><p className="mt-1 max-w-2xl text-xs text-red-700">Impide continuar procesándolo.{selected.dux_id_pedido ? ' Como ya existe en Dux, también deberá cancelarse allí.' : ''}</p></div><button className="shrink-0 rounded-xl bg-red-700 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-red-800 disabled:opacity-50" disabled={update.isPending} onClick={() => { if (window.confirm(`¿Confirmás la cancelación del pedido ${selected.codigo}?`)) update.mutate({ id: selected.id, next: 'cancelado', origin: selected.origen }, { onSuccess: () => { setSelectedId(null); setSearchParams({}) } }) }}>{update.isPending ? 'Cancelando…' : 'Cancelar pedido'}</button></section> : <section className="mx-5 mb-6 rounded-2xl border border-gray-200 bg-gray-50 p-4 text-sm font-bold text-gray-600 sm:mx-6">Este pedido está cancelado.</section>}
+            {selected.estado !== 'cancelado' ? <section className="no-print mx-5 mb-6 flex flex-col gap-4 rounded-2xl border border-red-200 bg-red-50 p-4 sm:mx-6 sm:flex-row sm:items-center sm:justify-between"><div><strong className="text-red-900">Zona de cancelación</strong><p className="mt-1 max-w-2xl text-xs text-red-700">Impide continuar procesándolo.{selected.dux_id_pedido ? ' Como ya existe en Dux, también deberá cancelarse allí.' : ''}</p></div><button className="shrink-0 rounded-xl bg-red-700 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-red-800 disabled:opacity-50" disabled={update.isPending} onClick={() => { if (window.confirm(`¿Confirmás la cancelación del pedido ${selected.codigo}?`)) update.mutate({ id: selected.id, previous: selected.estado, next: 'cancelado', origin: selected.origen }, { onSuccess: () => { setSelectedId(null); setSearchParams({}) } }) }}>{update.isPending ? 'Cancelando…' : 'Cancelar pedido'}</button></section> : <section className="mx-5 mb-6 rounded-2xl border border-gray-200 bg-gray-50 p-4 text-sm font-bold text-gray-600 sm:mx-6">Este pedido está cancelado.</section>}
           </aside>
         </div>
       </>}
