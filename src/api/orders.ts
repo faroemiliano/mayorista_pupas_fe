@@ -1,3 +1,4 @@
+import { orderAttribution } from '../lib/useMetaConsent'
 import { apiGet, apiPatch, apiPost } from './client'
 import type { CartItem } from '../types/cart'
 import type { Order, OrderCreateData, OrderPage, OrderStatus } from '../types/order'
@@ -9,6 +10,7 @@ export function recoverOrder(attemptId: string) {
 export function createOrder(data: OrderCreateData, items: CartItem[], attemptId: string, priceVersion: string, cartVersion: number, userId: number) {
   return apiPost<Order>('/api/pedidos/', {
     ...data,
+    meta: orderAttribution(),
     intento_id: attemptId,
     version_importes: priceVersion,
     version_carrito: cartVersion,
