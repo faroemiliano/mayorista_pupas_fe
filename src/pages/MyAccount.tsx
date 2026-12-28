@@ -194,7 +194,7 @@ function OrderDetail({
       onMouseDown={onClose}
     >
       <section
-        className="max-h-[94vh] w-full max-w-3xl overflow-y-auto bg-white shadow-2xl"
+        className="max-h-[94dvh] min-w-0 w-full max-w-3xl overflow-y-auto wrap-anywhere bg-white shadow-2xl"
         role="dialog"
         aria-modal="true"
         aria-labelledby="order-detail-title"
@@ -207,7 +207,7 @@ function OrderDetail({
             </p>
             <h2
               id="order-detail-title"
-              className="mt-1 font-serif text-3xl font-semibold sm:text-4xl"
+              className="mt-1 font-serif text-xl font-semibold min-[360px]:text-2xl sm:text-4xl"
             >
               Detalle del pedido
             </h2>
@@ -237,7 +237,7 @@ function OrderDetail({
               <span className="text-[9px] font-bold uppercase tracking-[.18em]">
                 Estado del pedido
               </span>
-              <strong className="text-sm uppercase">
+              <strong className="shrink-0 text-sm uppercase">
                 {statusLabels[order.estado]}
               </strong>
             </div>
@@ -1026,9 +1026,9 @@ export function MyAccount() {
                     </p>
                   </div>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full">
-                      <thead className="bg-neutral-50 text-left text-xs">
+                  <div className="@container">
+                    <table className="w-full @max-2xl:block">
+                      <thead className="bg-neutral-50 text-left text-xs @max-2xl:hidden">
                         <tr>
                           <th className="p-4">Pedido</th>
                           <th className="p-4">Fecha</th>
@@ -1038,47 +1038,50 @@ export function MyAccount() {
                           <th></th>
                         </tr>
                       </thead>
-                      <tbody>
+                      <tbody className="@max-2xl:grid @max-2xl:gap-3 @max-2xl:bg-neutral-50 @max-2xl:p-3">
                         {orders.data.items.map((order) => (
                           <tr
-                            className="border-t border-neutral-100 text-sm"
-                            key={order.id}
+                            className="border-t border-neutral-100 text-sm @max-2xl:grid @max-2xl:grid-cols-2 @max-2xl:items-center @max-2xl:rounded-xl @max-2xl:border @max-2xl:border-neutral-200 @max-2xl:bg-white @max-2xl:p-4 @max-2xl:[&_td]:p-0"
+                            key={order.codigo}
                           >
-                            <td className="p-4 font-bold">{order.codigo}</td>
-                            <td className="p-4">
+                            <td className="p-4 font-bold @max-2xl:text-base @max-2xl:wrap-anywhere">{order.codigo}</td>
+                            <td className="p-4 @max-2xl:col-start-1 @max-2xl:row-start-2 @max-2xl:text-xs @max-2xl:text-neutral-500">
                               {new Date(order.creado_en).toLocaleDateString(
                                 "es-AR",
                               )}
                             </td>
-                            <td className="p-4">
+                            <td className="p-4 @max-2xl:col-start-2 @max-2xl:row-span-2 @max-2xl:row-start-1 @max-2xl:text-right">
                               <span
-                                className={`border px-3 py-1 text-xs font-bold ${statusClasses[order.estado] || "border-neutral-300 bg-white text-neutral-900"}`}
+                                className={`border px-3 py-1 text-xs font-bold @max-2xl:rounded-full @max-2xl:px-2 ${statusClasses[order.estado] || "border-neutral-300 bg-white text-neutral-900"}`}
                               >
                                 {statusLabels[order.estado]}
                               </span>
                             </td>
-                            <td className="p-4">{order.cantidad_unidades}</td>
-                            <td className="p-4 font-bold">
+                            <td className="p-4 @max-2xl:my-4 @max-2xl:text-neutral-600">
+                              {order.cantidad_unidades}
+                              <span className="@2xl:hidden">{order.cantidad_unidades === 1 ? " unidad" : " unidades"}</span>
+                            </td>
+                            <td className="p-4 font-bold @max-2xl:my-4 @max-2xl:text-right @max-2xl:text-base @max-2xl:wrap-anywhere">
                               {formatCurrency(Number(order.total))}
                             </td>
-                            <td className="p-4">
-                              <div className="flex flex-col gap-1">
+                            <td className="p-4 @max-2xl:col-span-2">
+                              <div className="flex flex-col gap-1 @max-2xl:grid @max-2xl:grid-cols-2 @max-2xl:gap-x-2 @max-2xl:[&_button]:min-h-11">
                                 <button
-                                  className="font-bold text-neutral-700"
+                                  className="font-bold text-neutral-700 @max-2xl:rounded-lg @max-2xl:bg-black @max-2xl:text-xs @max-2xl:text-white"
                                   onClick={() => setSelected(order)}
                                 >
                                   Ver detalle
                                 </button>
                                 {order.estado === "confirmado" && (
                                   <button
-                                    className="text-xs font-bold text-amber-700"
+                                    className="text-xs font-bold text-amber-700 @max-2xl:order-last @max-2xl:col-span-2"
                                     onClick={() => setActive("review")}
                                   >
                                     ★ Dejar mi opinión
                                   </button>
                                 )}
                                 <button
-                                  className="text-xs font-bold text-emerald-700"
+                                  className="text-xs font-bold text-emerald-700 @max-2xl:rounded-lg @max-2xl:border @max-2xl:border-emerald-200"
                                   disabled={reordering === order.id}
                                   onClick={() => setRepeatCandidate(order)}
                                 >

@@ -1,7 +1,8 @@
+import { trackMetaProduct } from '../lib/metaPixel'
 import { cartLimit } from '../utils/cartLimit'
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { getProduct } from '../api/catalog'
 import { productImageAsset } from '../api/client'
 import { useAuth } from '../context/AuthContext'
@@ -11,7 +12,8 @@ import { QuantityControl } from '../components/cart/QuantityControl'
 import { isNewProduct } from '../utils/product'
 import { htmlToPlainText } from '../utils/text'
 
-export function ProductDetail({ productId }: { productId: number }) {
+export function ProductDetail({ productId, metaEnabled }: { productId: number; metaEnabled: boolean }) {
+  const location = useLocation()
   const { user } = useAuth()
   const esAdministrador = user?.rol === 'admin_tecnico' || user?.rol === 'admin' || user?.rol === 'admin_operativo'
   const cart = useCart()
@@ -23,6 +25,12 @@ export function ProductDetail({ productId }: { productId: number }) {
     queryFn: () => getProduct(productId),
     enabled: Number.isFinite(productId) && productId > 0,
   })
+
+  useEffect(() => {
+    if (metaEnabled && product.isSuccess && product.data.id === productId) {
+      return trackMetaProduct(product.data)
+    }
+  }, [metaEnabled, product.isSuccess, product.data, productId, location.pathname, location.search])
 
   const images = useMemo(() => {
     if (!product.data) return []

@@ -1,4 +1,6 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { startMetaPage, stopMetaPixel } from './lib/metaPixel'
+import { useMetaConsent } from './lib/useMetaConsent'
+import { lazy, Suspense, useLayoutEffect, useCallback, useEffect, useRef, useState } from "react";
 import {
   Navigate,
   Route,
@@ -65,6 +67,21 @@ function Storefront() {
   const navigate = useNavigate();
   const location = useLocation();
   const { categorySlug = "", productId = "" } = useParams();
+  const consent = useMetaConsent();
+  const { user } = useAuth();
+  const publicStore = (!user || user.rol === 'cliente') &&
+    ['www.pupasmayorista.com.ar', 'pupasmayorista.com.ar'].includes(window.location.hostname);
+  // Meta incluye la URL completa. Evitar enlaces con datos de cuenta.
+  const query = new URLSearchParams(location.search);
+  const metaEnabled = publicStore && consent.choice === 'yes' &&
+    !['token', 'email', 'password', 'access_token'].some(key => query.has(key));
+  useLayoutEffect(() => {
+    if (metaEnabled) return stopMetaPixel;
+  }, [metaEnabled]);
+  useLayoutEffect(() => {
+    if (metaEnabled) return startMetaPage();
+  }, [metaEnabled, location.pathname, location.search]);
+
   const isCatalogRoute = location.pathname === "/catalogo";
   const isHowToBuyRoute = location.pathname === "/como-comprar";
   const [search, setSearch] = useState("");
@@ -126,7 +143,7 @@ function Storefront() {
         {isHowToBuyRoute ? (
           <HowToBuy />
         ) : productId ? (
-          <ProductDetail productId={Number(productId)} />
+          <ProductDetail metaEnabled={metaEnabled} productId={Number(productId)} />
         ) : categorySlug || isCatalogRoute ? (
           <Catalog
             search={search}
@@ -148,7 +165,7 @@ function Storefront() {
       </main>
       <CartDrawer />
       <WhatsAppFloat />
-      <Footer />
+      <Footer consent={publicStore ? consent : undefined} />
     </div>
   );
 }
