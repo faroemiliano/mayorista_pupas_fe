@@ -5,6 +5,9 @@ import type { AuthUser } from "../../types/auth";
 import { Pagination } from "../../components/Pagination";
 
 type StatusFilter = "todos" | "pendiente" | "aprobado" | "rechazado";
+type Approval = "manual" | "automatica";
+type Filter = StatusFilter | Approval;
+const approvalLabels = { manual: "Manual", automatica: "Automática", wordpress: "WordPress" };
 const labels = {
   pendiente: "Pendiente",
   aprobado: "Aprobado",
@@ -16,7 +19,8 @@ const channelLabels: Record<string, string> = {
   ambos: "Local físico + online",
 };
 type UsersPage = {
-  items: AuthUser[];
+  items: (AuthUser & { tipo_aprobacion: keyof typeof approvalLabels | null })[];
+  totales_aprobacion: Record<Approval, number>;
   total: number;
   page: number;
   limit: number;
@@ -26,16 +30,20 @@ type UsersPage = {
 
 export function AdminConfirmations() {
   const queryClient = useQueryClient();
-  const [filter, setFilter] = useState<StatusFilter>("pendiente");
+  const [filter, setFilter] = useState<Filter>("pendiente");
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [submittedSearch, setSubmittedSearch] = useState("");
+  const params = new URLSearchParams({ page: String(page), limit: "25" });
+  if (filter === "manual" || filter === "automatica") {
+    params.set("tipo_aprobacion", filter);
+  } else if (filter !== "todos") {
+    params.set("estado", filter);
+  }
+  if (submittedSearch) params.set("buscar", submittedSearch);
   const users = useQuery({
     queryKey: ["admin-users-page", filter, page, submittedSearch],
-    queryFn: () =>
-      apiGet<UsersPage>(
-        `/api/admin/usuarios/paginados?${new URLSearchParams({ page: String(page), limit: "25", ...(filter === "todos" ? {} : { estado: filter }), ...(submittedSearch ? { buscar: submittedSearch } : {}) })}`,
-      ),
+    queryFn: () => apiGet<UsersPage>(`/api/admin/usuarios/paginados?${params}`),
   });
   const update = useMutation({
     mutationFn: ({
@@ -45,37 +53,15 @@ export function AdminConfirmations() {
       id: number;
       estado: "aprobado" | "rechazado";
     }) => apiPatch<AuthUser>(`/api/admin/usuarios/${id}/estado`, { estado }),
-    onSuccess: (updated) =>
-      queryClient.setQueryData<UsersPage>(
-        ["admin-users-page", filter, page, submittedSearch],
-        (current) => {
-          if (!current) return current;
-          const previous = current.items.find((user) => user.id === updated.id);
-          if (!previous) return current;
-          const totals = { ...current.totales_estado };
-          if (previous.estado_registro !== updated.estado_registro) {
-            totals[previous.estado_registro] = Math.max(
-              0,
-              totals[previous.estado_registro] - 1,
-            );
-            totals[updated.estado_registro] += 1;
-          }
-          const leavesCurrentFilter =
-            filter !== "todos" && updated.estado_registro !== filter;
-          return {
-            ...current,
-            total: leavesCurrentFilter
-              ? Math.max(0, current.total - 1)
-              : current.total,
-            items: leavesCurrentFilter
-              ? current.items.filter((user) => user.id !== updated.id)
-              : current.items.map((user) =>
-                  user.id === updated.id ? updated : user,
-                ),
-            totales_estado: totals,
-          };
-        },
-      ),
+    onSuccess: async () => {
+      if (page > 1 && users.data?.items.length === 1 && filter !== "todos") {
+        setPage(page - 1);
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin-users-page"] }),
+        queryClient.invalidateQueries({ queryKey: ["admin-web-clients"] }),
+      ]);
+    },
   });
   const visible = users.data?.items ?? [];
   const counts = users.data?.totales_estado ?? {
@@ -84,6 +70,15 @@ export function AdminConfirmations() {
     rechazado: 0,
   };
   const totalClients = counts.pendiente + counts.aprobado + counts.rechazado;
+
+  const filters: [Filter, string, number][] = [
+    ["pendiente", "Pendientes", counts.pendiente],
+    ["aprobado", "Aprobados", counts.aprobado],
+    ["rechazado", "Rechazados", counts.rechazado],
+    ["todos", "Todos", totalClients],
+    ["manual", "Aprobación manual", users.data?.totales_aprobacion?.manual ?? 0],
+    ["automatica", "Aprobación automática", users.data?.totales_aprobacion?.automatica ?? 0],
+  ];
 
   return (
     <div className="admin-page">
@@ -105,20 +100,17 @@ export function AdminConfirmations() {
           </div>
         </div>
         <div className="flex flex-wrap gap-2 border-b border-gray-100 p-4">
-          {(
-            ["pendiente", "aprobado", "rechazado", "todos"] as StatusFilter[]
-          ).map((status) => (
+          {filters.map(([status, label, count]) => (
             <button
               key={status}
+              aria-pressed={filter === status}
               className={`rounded-full px-4 py-2 text-xs font-bold ${filter === status ? "bg-[#111111] text-white" : "bg-gray-100 text-gray-600"}`}
               onClick={() => {
                 setFilter(status);
                 setPage(1);
               }}
             >
-              {status === "todos"
-                ? `Todos (${totalClients})`
-                : `${labels[status]} (${counts[status]})`}
+              {label} ({count})
             </button>
           ))}
         </div>
@@ -127,7 +119,15 @@ export function AdminConfirmations() {
           <button className="rounded-lg bg-black px-4 py-2 text-xs font-bold text-white">Buscar</button>
           {submittedSearch && <button type="button" className="rounded-lg border border-gray-300 px-3 py-2 text-xs font-bold" onClick={() => { setSearch(""); setSubmittedSearch(""); setPage(1); }}>Limpiar</button>}
         </form>
-        {users.isLoading ? (
+        {update.isError && <p role="alert" className="p-4 text-sm text-red-700">{update.error.message}</p>}
+        {submittedSearch && users.data && (
+          <p className="px-4 py-2 text-xs text-gray-600" role="status">
+            {users.data.total} resultados para «{submittedSearch}»
+          </p>
+        )}
+        {users.isError ? (
+          <div className="admin-status" role="alert">No se pudieron cargar los registros.</div>
+        ) : users.isLoading ? (
           <div className="admin-status">
             <span className="loader" />
           </div>
@@ -146,6 +146,7 @@ export function AdminConfirmations() {
                   <th>Canal de venta</th>
                   <th>Fecha</th>
                   <th>Estado</th>
+                  <th>Tipo de aprobación</th>
                   <th>Acciones</th>
                 </tr>
               </thead>
@@ -193,6 +194,11 @@ export function AdminConfirmations() {
                       >
                         {labels[user.estado_registro]}
                       </span>
+                    </td>
+                    <td>
+                      {user.tipo_aprobacion
+                        ? approvalLabels[user.tipo_aprobacion]
+                        : user.estado_registro === "aprobado" ? "Sin identificar" : "—"}
                     </td>
                     <td>
                       <div className="flex gap-2">
