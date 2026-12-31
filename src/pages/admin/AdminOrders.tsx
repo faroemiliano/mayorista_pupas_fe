@@ -81,6 +81,7 @@ export function AdminOrders() {
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedId = Number(searchParams.get("pedido_id")) || null;
   const [status, setStatus] = useState<OrderStatus | "">("pendiente");
+  const [approval, setApproval] = useState("");
   const [source, setSource] = useState("todos");
   const [search, setSearch] = useState("");
   const [dateFrom, setDateFrom] = useState("");
@@ -95,8 +96,8 @@ export function AdminOrders() {
   const [bulkStatus, setBulkStatus] = useState<OrderStatus>("confirmado");
   const queryClient = useQueryClient();
   const orders = useQuery({
-    queryKey: ["admin-orders", source, status, search, dateFrom, dateTo, order, page],
-    queryFn: () => getAdminOrders(status, page, search, dateFrom, dateTo, source, order),
+    queryKey: ["admin-orders", source, approval, status, search, dateFrom, dateTo, order, page],
+    queryFn: () => getAdminOrders(status, page, search, dateFrom, dateTo, source, order, approval),
   });
   const requestedOrder = useQuery({
     queryKey: ["admin-order", requestedId],
@@ -127,7 +128,7 @@ export function AdminOrders() {
   });
   useEffect(() => {
     setSelectedOrderKeys(new Set());
-  }, [source, status, search, dateFrom, dateTo, order, page]);
+  }, [source, approval, status, search, dateFrom, dateTo, order, page]);
   const selected = requestedOrder.data ?? orders.data?.items.find((order) => order.id === selectedId);
   const sendDux = useMutation({
     mutationFn: ({ id, idPersonal }: { id: number; idPersonal: number }) =>
@@ -175,7 +176,38 @@ export function AdminOrders() {
         <label className="text-xs font-bold">Mes completo<input className="admin-filter mt-2 w-full" type="month" value={month} onChange={(event)=>{const value=event.target.value;setMonth(value);if(value){const [year,monthNumber]=value.split('-').map(Number);const lastDay=new Date(year,monthNumber,0).getDate();setDateFrom(`${value}-01`);setDateTo(`${value}-${String(lastDay).padStart(2,'0')}`)}else{setDateFrom('');setDateTo('')}setPage(1)}}/></label>
         <label className="text-xs font-bold">Desde<input className="admin-filter mt-2 w-full" type="date" value={dateFrom} onChange={(event)=>{setDateFrom(event.target.value);setMonth('');setPage(1)}}/></label>
         <label className="text-xs font-bold">Hasta<input className="admin-filter mt-2 w-full" type="date" min={dateFrom||undefined} value={dateTo} onChange={(event)=>{setDateTo(event.target.value);setMonth('');setPage(1)}}/></label>
-        <div className="flex flex-wrap items-end gap-3 md:col-span-2 xl:grid-cols-5"><label className="grow text-xs font-bold sm:max-w-52">Origen<select className="admin-filter mt-2 w-full" value={source} onChange={(event)=>{setSource(event.target.value);setStatus('pendiente');setPage(1)}}><option value="todos">Todos</option><option value="tienda">Nueva tienda</option><option value="wordpress">Importados de WordPress</option></select></label><button className="h-10 border border-neutral-300 px-4 text-xs font-bold disabled:opacity-40" type="button" disabled={!search&&!status&&!dateFrom&&!dateTo&&source==='todos'} onClick={()=>{setSearch('');setStatus('pendiente');setSource('todos');setDateFrom('');setDateTo('');setMonth('');setPage(1)}}>Limpiar filtros</button></div>
+        <div className="flex flex-wrap items-end gap-3 md:col-span-2 xl:col-span-5">
+          <label className="grow text-xs font-bold sm:max-w-56">Origen
+            <select className="admin-filter mt-2 w-full" value={source} onChange={(event) => {
+              setSource(event.target.value);
+              if (event.target.value === "wordpress") setApproval("");
+              setPage(1);
+            }}>
+              <option value="todos">Todos</option>
+              <option value="tienda">Nueva tienda</option>
+              <option value="wordpress">Importados de WordPress</option>
+            </select>
+          </label>
+          <label className="grow text-xs font-bold sm:max-w-56">Tipo de aprobación
+            <select className="admin-filter mt-2 w-full" value={approval} onChange={(event) => {
+              setApproval(event.target.value);
+              if (event.target.value && source === "wordpress") setSource("tienda");
+              setPage(1);
+            }}>
+              <option value="">Todas</option>
+              <option value="automatica">Automática</option>
+              <option value="manual">Manual</option>
+            </select>
+          </label>
+          <button className="h-10 border border-neutral-300 px-4 text-xs font-bold disabled:opacity-40"
+            type="button" disabled={!search && status === "pendiente" && !dateFrom && !dateTo && source === "todos" && !approval && order === "fecha_desc"}
+            onClick={() => {
+              setSearch(""); setStatus("pendiente"); setSource("todos"); setApproval("");
+              setDateFrom(""); setDateTo(""); setMonth(""); setOrder("fecha_desc"); setPage(1);
+            }}>
+            Limpiar filtros
+          </button>
+        </div>
       </section>
       <section className="admin-panel-card admin-table-card">
         <div className="admin-card-header">
@@ -193,14 +225,16 @@ export function AdminOrders() {
         </div>}
         {update.isError && !selected && <p role="alert" className="border-b border-red-200 bg-red-50 px-5 py-3 text-sm text-red-700">{update.error.message}</p>}
         {bulkUpdate.isError && <p className="border-b border-red-200 bg-red-50 px-5 py-3 text-sm text-red-700">{bulkUpdate.error.message}</p>}
-        {orders.isLoading ? (
+        {orders.isError ? (
+          <div className="admin-status" role="alert">No se pudieron cargar los pedidos.</div>
+        ) : orders.isLoading ? (
           <div className="admin-status">
             <span className="loader" />
           </div>
         ) : orders.data?.items.length === 0 ? (
           <div className="admin-status">
-            <strong>Todavía no hay pedidos</strong>
-            <p>Las compras confirmadas aparecerán aquí.</p>
+            <strong>No hay pedidos con estos filtros</strong>
+            <p>Probá con otro estado o cambiá los filtros.</p>
           </div>
         ) : (
           <div className="admin-table-wrap">
